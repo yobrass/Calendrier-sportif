@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Mon plan sportif</title>
+<title>Mon calendrier sportif</title>
 <style>
 :root{--bg:#f6f5f1;--surface:#fff;--text:#1d1f1c;--muted:#6b6f68;--line:#e2e0d8;--accent:#e4572e;--accent-t:#fff;--ok:#2f9e5b;--today:#fff1ec;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
@@ -209,7 +209,7 @@ const ttl=s=>s.title||s.sub||T(s).l;
 const vol=s=>(s.ex||[]).reduce((t,e)=>t+(num(e.sets)||1)*num(e.reps)*num(e.kg),0);
 const pace=(min,km)=>{const p=min/km;let m=Math.floor(p),s=Math.round((p-m)*60);if(s===60){m++;s=0}return m+':'+pad(s)};
 const M={km:{l:'Km de course',f:s=>s.type==='run'?num(s.distance):0},h:{l:'Durée (h)',f:s=>num(s.duration)/60},c:{l:'Charge (durée × RPE)',f:s=>num(s.duration)*num(s.rpe)},v:{l:'Volume muscu (kg)',f:vol},n:{l:'Nombre de séances',f:()=>1}};
-const CODE_PAGE=true;
+const CODE_PAGE=false;
 let role='solo',DB=null,UID=null,sRef=null,cfgRef=null,saved=new Map(),wq=Promise.resolve(),lastCfg='',pend=0,myPid='',filt='all',idBusy=false,migrated=false;
 let state={sessions:[],programs:[],people:[],pf:{}},view=new Date();view.setDate(1);
 let sel=null,docRef=null,draft=null,edit=null,bilan=null,stP=30,stM='km';
