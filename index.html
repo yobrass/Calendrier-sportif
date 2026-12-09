@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Mon calendrier sportif</title>
+<title>Mon plan sportif</title>
 <style>
 :root{--bg:#f6f5f1;--surface:#fff;--text:#1d1f1c;--muted:#6b6f68;--line:#e2e0d8;--accent:#e4572e;--accent-t:#fff;--ok:#2f9e5b;--today:#fff1ec;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
@@ -158,7 +158,7 @@ svg text.rgt{fill:var(--text);font-size:15px;font-weight:800}
 <section class="view on" id="vToday">
  <h1 id="tdate" style="text-transform:capitalize;margin-bottom:4px"></h1>
  <div id="agenda"></div>
- <p style="display:grid;gap:8px"><button id="gen" class="pri">✨ Générer un plan automatique</button><button id="hr">❤️ Mes zones et allures (FC, VMA)</button><button id="imp">⬆️ Importer une activité (.fit, .gpx, .tcx)</button><input type="file" id="fi" multiple hidden></p>
+ <p style="display:grid;gap:8px"><button id="gen" class="pri">✨ Générer un plan automatique</button><button id="hr">❤️ Mes zones et allures (FC, VMA)</button><button id="rcv" style="display:none">📥 Coller un code</button><button id="snd" style="display:none">📤 Envoyer mes bilans</button><button id="imp">⬆️ Importer une activité (.fit, .gpx, .tcx)</button><input type="file" id="fi" multiple hidden></p>
 </section>
 <section class="view" id="vCal">
  <header>
@@ -209,6 +209,7 @@ const ttl=s=>s.title||s.sub||T(s).l;
 const vol=s=>(s.ex||[]).reduce((t,e)=>t+(num(e.sets)||1)*num(e.reps)*num(e.kg),0);
 const pace=(min,km)=>{const p=min/km;let m=Math.floor(p),s=Math.round((p-m)*60);if(s===60){m++;s=0}return m+':'+pad(s)};
 const M={km:{l:'Km de course',f:s=>s.type==='run'?num(s.distance):0},h:{l:'Durée (h)',f:s=>num(s.duration)/60},c:{l:'Charge (durée × RPE)',f:s=>num(s.duration)*num(s.rpe)},v:{l:'Volume muscu (kg)',f:vol},n:{l:'Nombre de séances',f:()=>1}};
+const CODE_PAGE=true;
 let role='solo',DB=null,UID=null,sRef=null,cfgRef=null,saved=new Map(),wq=Promise.resolve(),lastCfg='',pend=0,myPid='',filt='all',idBusy=false,migrated=false;
 let state={sessions:[],programs:[],people:[],pf:{}},view=new Date();view.setDate(1);
 let sel=null,docRef=null,draft=null,edit=null,bilan=null,stP=30,stM='km';
@@ -338,6 +339,7 @@ function renderAgenda(){
  const td=by(x=>x.date===ts);
  const pf=person(person(filt)?filt:myPid);
  if(pf&&(pf.name||pf.goal))A.append(el('div',{class:'card hero',style:'background:linear-gradient(135deg,'+pf.color+','+pf.color+'bb)'},el('h3',null,(pf.id===myPid?'Salut ':'')+pf.name+' 👋'),pf.goal?el('div',null,'🎯 Objectif : '+pf.goal):null));
+ if(CODE_PAGE&&!state.sessions.length)A.append(el('div',{class:'card'},el('h3',null,'Bienvenue 👋'),el('div',{class:'muted'},'Touche le bouton ci-dessous et colle le code reçu de ton coach pour afficher ton plan.'),el('button',{class:'big pri',onclick:openCode},'📥 Coller mon code')));
  if(role!=='solo'&&!mineS().length)A.append(el('div',{class:'card'},el('h3',null,'Rien pour l’instant 👋'),el('div',{class:'muted'},role==='friend'?'Ton coach n’a pas encore ajouté de séances pour toi : elles apparaîtront ici automatiquement.':'Aucune séance : touche ＋ pour en programmer une, ou applique un programme depuis l’onglet Plans.')));
  A.append(el('div',{class:'sec'},'Aujourd’hui'));
  if(td.length)td.forEach(x=>A.append(card(x)));else A.append(el('div',{class:'card'},el('div',{class:'muted'},'Rien de prévu aujourd’hui.'),el('button',{class:'big pri',onclick:()=>quickAdd(ts)},'+ Programmer une séance')));
@@ -608,7 +610,7 @@ function renderFriends(){
   el('label',null,'Prénom'),el('input',{type:'text',value:q.name,onchange:e=>{q.name=e.target.value.trim()||q.name;save()}}),
   el('label',null,'Objectif (affiché sur son accueil)'),el('input',{type:'text',value:q.goal||'',placeholder:'Ex. Semi-marathon en 1 h 50, le 14 mars',onchange:e=>{q.goal=e.target.value.trim();save()}}),
   el('label',null,'Couleur'),el('div',{class:'seg',style:'flex-wrap:wrap'},PAL.map(c=>el('button',{class:'sw'+(c===q.color?' on':''),style:'background:'+c,'aria-label':c,onclick:()=>{q.color=c;save();renderFriends()}}))),
-  el('div',{class:'row'},el('button',{class:q.id===myPid?'pri':'',onclick:()=>{setMe(q.id,false);renderFriends()}},q.id===myPid?'✓ C’est moi':'C’est moi'),
+  el('div',{class:'row'},el('button',{onclick:()=>openSend(q)},'📤 Code du plan'),el('button',{class:q.id===myPid?'pri':'',onclick:()=>{setMe(q.id,false);renderFriends()}},q.id===myPid?'✓ C’est moi':'C’est moi'),
    el('button',{class:'del',onclick:e=>twice(e.target,'Supprimer',()=>delPerson(q))},'Supprimer')))));
  m.append(el('div',{class:'row act'},el('button',{class:'pri',onclick:()=>{state.people.push({id:uid(),name:'Personne '+(state.people.length+1),color:nextColor(),goal:''});save();renderFriends()}},'+ Ajouter une personne'),el('button',{onclick:()=>closeOv('#ovFr')},'Fermer')))}
 function delPerson(q){
@@ -626,7 +628,7 @@ async function migrate(){
 async function startLive(user){
  sRef=DB.collection('s');cfgRef=DB.doc('cfg/main');
  try{myPid=localStorage.getItem('sport-me')||''}catch(e){}
- if(role==='coach')$('#frs').style.display='';
+ if(role==='coach'){$('#frs').style.display='';$('#rcv').style.display=''}
  else if(user&&(await user.can('data.write'))===false)toast('Ton coach doit t’inviter avec le droit de modifier pour que tes séances soient enregistrées');
  cfgRef.onSnapshot(x=>{
   if(!x.exists){if(role==='coach'&&!migrated){migrated=true;migrate()}else if(role==='friend')showLogin();return}
@@ -769,6 +771,82 @@ function renderHr(){
   el('div',{class:'sec'},'Allures'),el('div',{style:'overflow-x:auto'},tp),
   el('div',{class:'row act'},el('button',{onclick:()=>closeOv('#ovHr')},'Fermer')))}
 
+/* ---- Codes (version gratuite : coach <-> ami, sans compte) ---- */
+const b64=u=>{let t='';for(let i=0;i<u.length;i+=8192)t+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const unb64=t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';const a=atob(t),u=new Uint8Array(a.length);for(let i=0;i<a.length;i++)u[i]=a.charCodeAt(i);return u};
+async function pipe(u,C,f){return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new C(f))).arrayBuffer())}
+async function encodeCode(o){const raw=new TextEncoder().encode(JSON.stringify(o));
+ if(window.CompressionStream){try{return 'SPORT2.'+b64(await pipe(raw,CompressionStream,'deflate-raw'))}catch(e){}}
+ return 'SPORT0.'+b64(raw)}
+async function decodeCode(c){const m=/^SPORT([02])\.([A-Za-z0-9_-]+)$/.exec(String(c).replace(/\s+/g,''));if(!m)throw 0;let u=unb64(m[2]);
+ if(m[1]==='2'){if(!window.DecompressionStream)throw 1;u=await pipe(u,DecompressionStream,'deflate-raw')}
+ return JSON.parse(new TextDecoder().decode(u))}
+const RK=['distance','duration','dplus','fcMoy','fcMax','rpe','ex','blocks','forme','held','feeling','notes'];
+const okDate=d=>/^\d{4}-\d\d-\d\d$/.test(d);
+function mergePlan(p){
+ const pr=p.person;if(!pr||typeof pr.id!=='string'||typeof pr.name!=='string'||!Array.isArray(p.sessions))throw 0;
+ const np={id:pr.id.slice(0,40),name:pr.name.slice(0,60),color:/^#[0-9a-f]{6}$/i.test(pr.color)?pr.color:PAL[0],goal:String(pr.goal||'').slice(0,200)};
+ const pi=state.people.findIndex(q=>q.id===np.id);if(pi>=0)state.people[pi]=np;else state.people.push(np);
+ if(!person(myPid)||state.people.length===1){myPid=np.id;try{localStorage.setItem('sport-me',np.id)}catch(e){}}
+ state.pf=state.pf||{};
+ if(p.pf&&typeof p.pf==='object'){const cur=state.pf[np.id]||{};['fcMax','vma'].forEach(k=>{if(cur[k]==null&&+p.pf[k]>0)cur[k]=+p.pf[k]});if(Object.keys(cur).length)state.pf[np.id]=cur}
+ const inc=new Map(),from=okDate(p.from)?p.from:'0000-00-00';
+ p.sessions.slice(0,600).forEach(x=>{if(x&&typeof x.id==='string'&&x.id.length<80&&okDate(x.date)&&TYPES[x.type]){const n={id:x.id,date:x.date};PLAN.forEach(k=>{if(x[k]!==undefined)n[k]=x[k]});inc.set(n.id,n)}});
+ let add=0,upd=0;const b=state.sessions.length;
+ state.sessions=state.sessions.filter(x=>!(x.pid===np.id&&x.coach&&!x.done&&x.date>=from&&!inc.has(x.id)));const rm=b-state.sessions.length;
+ inc.forEach(n=>{const l=state.sessions.find(x=>x.id===n.id);
+  if(l){PLAN.forEach(k=>{if(n[k]===undefined)delete l[k];else l[k]=n[k]});if(!l.moved)l.date=n.date;l.pid=np.id;l.coach=true;upd++}
+  else{state.sessions.push({...n,pid:np.id,done:false,coach:true});add++}});
+ const f=[...inc.values()].map(x=>x.date).sort()[0];if(f){const d=parse(f);view=new Date(d.getFullYear(),d.getMonth(),1)}
+ return{add,upd,rm}}
+function mergeLog(p){
+ if(!Array.isArray(p.items))throw 0;if(!person(p.pid))throw 2;
+ let add=0,upd=0;
+ p.items.slice(0,1000).forEach(it=>{
+  if(!it||typeof it.id!=='string'||it.id.length>80||!okDate(it.date)||!TYPES[it.type])return;
+  let r;if(it.r&&typeof it.r==='object'){r={};RK.forEach(k=>{if(it.r[k]!==undefined)r[k]=it.r[k]})}
+  const l=state.sessions.find(x=>x.id===it.id);
+  if(l){if(r){l.r=r;l.done=true}if(it.moved){l.moved=true;l.date=it.date}upd++}
+  else{const n={id:it.id,date:it.date,pid:p.pid,done:!!r,moved:!!it.moved};PLAN.forEach(k=>{if(it[k]!==undefined)n[k]=it[k]});if(r)n.r=r;state.sessions.push(n);add++}});
+ if(p.pf&&typeof p.pf==='object')['fcMax','vma'].forEach(k=>{if(+p.pf[k]>0&&((state.pf||{})[p.pid]||{})[k]!==+p.pf[k])setPf(p.pid,k,+p.pf[k])});
+ return{add,upd}}
+function openCode(){
+ $('#ovCode').classList.add('on');const m=$('#mCode');m.textContent='';
+ const ta=el('textarea',{placeholder:'SPORT2.…',style:'min-height:130px'});
+ m.append(el('h2',null,'📥 Coller un code'),el('p',{class:'muted'},CODE_PAGE?'Colle le code (ou tout le message) reçu de ton coach : ton plan est ajouté ou mis à jour. Tes séances déplacées et tes bilans sont conservés.':'Colle le code d’un ami (« Envoyer mes bilans ») : ses bilans et ses séances déplacées sont ajoutés à son calendrier.'),ta,
+  el('div',{class:'row act'},el('button',{class:'pri',onclick:async()=>{
+   try{const t=ta.value,i=t.indexOf('SPORT');if(i<0)throw 0;const p=await decodeCode(t.slice(i));let msg;
+    if(p.k==='plan'){if(!CODE_PAGE)throw 3;const r=mergePlan(p);msg=r.add+' ajoutée(s), '+r.upd+' mise(s) à jour'+(r.rm?', '+r.rm+' retirée(s)':'')}
+    else if(p.k==='log'){if(CODE_PAGE)throw 3;const r=mergeLog(p);msg=r.upd+' mise(s) à jour, '+r.add+' ajoutée(s)'}else throw 0;
+    closeOv('#ovCode');save();toast(msg)}
+   catch(e){toast(e===1?'Navigateur trop ancien pour ce code':e===2?'Personne inconnue : ce code ne vient pas de ton calendrier':e===3?'Ce code ne correspond pas à cette page':'Code invalide : copie-le en entier')}}},'Valider'),el('button',{onclick:()=>closeOv('#ovCode')},'Annuler')))}
+async function openSend(q){
+ $('#ovCode').classList.add('on');const m=$('#mCode');m.textContent='Génération du code…';
+ const from=iso(new Date(Date.now()-30*864e5));
+ const ss=state.sessions.filter(x=>x.pid===q.id&&x.date>=from).map(x=>{const o={id:x.id,date:x.date};PLAN.forEach(k=>{if(x[k]!==undefined)o[k]=x[k]});return o});
+ const code=await encodeCode({v:2,k:'plan',from,person:{id:q.id,name:q.name,color:q.color,goal:q.goal||''},pf:(state.pf||{})[q.id]||null,sessions:ss});
+ let link='';try{link=localStorage.getItem('sport-fl')||''}catch(e){}
+ const msg=()=>'Salut '+q.name+' ! 💪 Voici ton plan.\n'+(link?'1) Ouvre : '+link+'\n2) ':'')+'Touche « 📥 Coller un code » et colle le code ci-dessous. Après tes séances, « 📤 Envoyer mes bilans » me les renvoie.\n'+code;
+ const ta=el('textarea',{readonly:'',style:'min-height:170px'},msg());
+ const li=el('input',{type:'text',placeholder:'https://…',value:link,oninput:e=>{link=e.target.value.trim();try{localStorage.setItem('sport-fl',link)}catch(x){}ta.value=msg()}});
+ m.textContent='';
+ m.append(el('h2',null,'📤 Plan de '+q.name),el('p',{class:'muted'},ss.length+' séance(s) depuis il y a 30 jours. Renvoie un code après chaque modification de son plan : ses séances déplacées et ses bilans sont conservés.'),
+  field('Lien de la page des amis (à coller une fois)',li),el('label',null,'Message à envoyer'),ta,
+  el('div',{class:'row act'},el('button',{class:'pri',onclick:()=>copy(ta.value)},'Copier le message'),el('button',{onclick:()=>closeOv('#ovCode')},'Fermer')))}
+async function openLog(){
+ const id=person(myPid)?myPid:(state.people[0]&&state.people[0].id);
+ if(!id){toast('Colle d’abord le code de ton coach');return}
+ const keep=['id','date','type','sub','done','moved','r',...PLAN];
+ const items=state.sessions.filter(x=>x.pid===id&&(x.done||x.moved||!x.coach)).map(x=>{const o={};keep.forEach(k=>{if(x[k]!==undefined)o[k]=x[k]});return o});
+ if(!items.length){toast('Aucun bilan à envoyer pour l’instant');return}
+ $('#ovCode').classList.add('on');const m=$('#mCode');m.textContent='Génération du code…';
+ const code=await encodeCode({v:2,k:'log',pid:id,name:pName(id),items,pf:(state.pf||{})[id]||null});
+ const msg='Mes bilans 💪 À coller dans « 📥 Coller un code » de ton calendrier.\n'+code;
+ m.textContent='';
+ m.append(el('h2',null,'📤 Mes bilans'),el('p',{class:'muted'},items.length+' séance(s) : bilans, séances déplacées et séances ajoutées. Envoie ce message à ton coach.'),
+  el('textarea',{readonly:'',style:'min-height:150px'},msg),
+  el('div',{class:'row act'},el('button',{class:'pri',onclick:()=>{if(navigator.share)navigator.share({text:msg}).catch(e=>{if(!e||e.name!=='AbortError')copy(msg)});else copy(msg)}},'Envoyer / copier'),el('button',{onclick:()=>closeOv('#ovCode')},'Fermer')))}
+
 /* ---- Init ---- */
 $('#prev').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);render()};
 $('#next').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);render()};
@@ -781,14 +859,18 @@ $('#stats').onclick=()=>{$('#ovSt').classList.add('on');renderStats()};
 $('#imp').onclick=()=>$('#fi').click();
 $('#frs').onclick=openFriends;
 $('#gen').onclick=openGen;
+$('#rcv').onclick=openCode;$('#snd').onclick=openLog;
+if(CODE_PAGE){$('#rcv').style.display='';$('#snd').style.display=''}
 $('#hr').onclick=openHr;
 $('#fi').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
 ['#ovDay','#ovProg','#ovSt','#ovCode','#ovFr','#ovGen','#ovHr'].forEach(id=>$(id).addEventListener('click',e=>{if(e.target.id===id.slice(1))closeOv(id)}));
 try{state=norm(JSON.parse(localStorage.getItem('sport-cal')))}catch(e){}
+try{myPid=localStorage.getItem('sport-me')||''}catch(e){}
+if(!person(myPid)&&state.people.length)myPid=state.people[0].id;
 render();
 (async()=>{
  try{
-  if(!window.claude||!claude.use)return;
+  if(CODE_PAGE||!window.claude||!claude.use)return;
   const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
   if(!db)return;DB=db;
   UID=user?await user.id():null;
