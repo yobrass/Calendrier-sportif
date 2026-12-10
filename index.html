@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mon calendrier sportif</title>
+<meta name="theme-color" content="#ff5a2c"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Sport">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
 :root{--bg:#f6f5f1;--surface:#fff;--text:#1d1f1c;--muted:#6b6f68;--line:#e2e0d8;--accent:#e4572e;--accent-t:#fff;--ok:#2f9e5b;--today:#fff1ec;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
@@ -150,10 +153,13 @@ svg text.rgt{fill:var(--text);font-size:15px;font-weight:800}
 .sw{width:36px;height:36px;min-height:0;border-radius:50%;border:3px solid transparent;padding:0;flex:none}
 .sw.on{border-color:var(--text)}
 .chk{display:flex;gap:10px;align-items:center;margin:12px 0;font-size:14px;color:var(--text)}.chk input{width:22px;height:22px;min-height:0;flex:none}
+#netbar{background:#b42318;color:#fff;border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:14px;line-height:1.4}#netbar:empty{display:none}#netbar b{display:block;margin-bottom:4px}#netbar button{margin-top:8px;min-height:36px;color:#15171c}
+.conn{font-size:12px;color:var(--muted);text-align:center;margin-top:18px}
 </style>
 </head>
 <body>
 <div class="wrap">
+<div id="netbar"></div>
 <div id="filters"></div>
 <section class="view on" id="vToday">
  <h1 id="tdate" style="text-transform:capitalize;margin-bottom:4px"></h1>
@@ -209,7 +215,11 @@ const ttl=s=>s.title||s.sub||T(s).l;
 const vol=s=>(s.ex||[]).reduce((t,e)=>t+(num(e.sets)||1)*num(e.reps)*num(e.kg),0);
 const pace=(min,km)=>{const p=min/km;let m=Math.floor(p),s=Math.round((p-m)*60);if(s===60){m++;s=0}return m+':'+pad(s)};
 const M={km:{l:'Km de course',f:s=>s.type==='run'?num(s.distance):0},h:{l:'Durée (h)',f:s=>num(s.duration)/60},c:{l:'Charge (durée × RPE)',f:s=>num(s.duration)*num(s.rpe)},v:{l:'Volume muscu (kg)',f:vol},n:{l:'Nombre de séances',f:()=>1}};
-const CODE_PAGE=false;
+const CODE_PAGE=false,FB=true;
+/* === CONFIGURATION FIREBASE : colle ici les valeurs de ton projet (voir les instructions) === */
+const FB_CONFIG={apiKey:"AIzaSyBruSCpwFHTUOsRl_UiHdY_O1Qn3aLMmW8",authDomain:"calendrier-sportif-6873d.firebaseapp.com",projectId:"calendrier-sportif-6873d",storageBucket:"calendrier-sportif-6873d.firebasestorage.app",messagingSenderId:"892075946077",appId:"1:892075946077:web:870b30a0d5680310189db4"};
+/* ============================================================================================ */
+const FB_VERSION='2026-12-09b';let connState='idle';
 let role='solo',DB=null,UID=null,sRef=null,cfgRef=null,saved=new Map(),wq=Promise.resolve(),lastCfg='',pend=0,myPid='',filt='all',idBusy=false,migrated=false;
 let state={sessions:[],programs:[],people:[],pf:{}},view=new Date();view.setDate(1);
 let sel=null,docRef=null,draft=null,edit=null,bilan=null,stP=30,stM='km';
@@ -223,7 +233,7 @@ function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';cl
 function fix(s){if(!s.type)s.type='oth';if(typeof s.exercises==='string'){if(s.exercises)s.notes=s.exercises+(s.notes?'\n'+s.notes:'');delete s.exercises}if(s.done&&!s.r){const r=JSON.parse(JSON.stringify(s));delete r.r;s.r=r}return s}
 function norm(d){const a=Array.isArray(d&&d.sessions)?d.sessions:[],p=Array.isArray(d&&d.programs)?d.programs:[];a.forEach(fix);p.forEach(q=>{q.items=q.items||[];q.items.forEach(fix)});return{sessions:a,programs:p,pf:(d&&d.pf&&typeof d.pf==='object')?d.pf:{},people:Array.isArray(d&&d.people)?d.people:[],friends:Array.isArray(d&&d.friends)?d.friends:[]}}
 const J=o=>JSON.parse(JSON.stringify(o));
-function enq(f){pend++;wq=wq.then(f).catch(()=>toast('Échec de l’enregistrement')).then(()=>{pend--})}
+function enq(f){pend++;wq=wq.then(f).catch(e=>{toast('Échec de l’enregistrement');if(FB)netErr(e,'écriture')}).then(()=>{pend--})}
 function persist(){
  if(role==='solo'){try{localStorage.setItem('sport-cal',JSON.stringify(state))}catch(e){}return}
  if(!sRef)return;
@@ -341,6 +351,7 @@ function renderAgenda(){
  if(pf&&(pf.name||pf.goal))A.append(el('div',{class:'card hero',style:'background:linear-gradient(135deg,'+pf.color+','+pf.color+'bb)'},el('h3',null,(pf.id===myPid?'Salut ':'')+pf.name+' 👋'),pf.goal?el('div',null,'🎯 Objectif : '+pf.goal):null));
  if(CODE_PAGE&&!state.sessions.length)A.append(el('div',{class:'card'},el('h3',null,'Bienvenue 👋'),el('div',{class:'muted'},'Touche le bouton ci-dessous et colle le code reçu de ton coach pour afficher ton plan.'),el('button',{class:'big pri',onclick:openCode},'📥 Coller mon code')));
  if(role!=='solo'&&!mineS().length)A.append(el('div',{class:'card'},el('h3',null,'Rien pour l’instant 👋'),el('div',{class:'muted'},role==='friend'?'Ton coach n’a pas encore ajouté de séances pour toi : elles apparaîtront ici automatiquement.':'Aucune séance : touche ＋ pour en programmer une, ou applique un programme depuis l’onglet Plans.')));
+ if(FB&&!FB_CONFIG.projectId)A.append(el('div',{class:'card'},el('h3',null,'Configuration Firebase manquante'),el('div',{class:'muted'},'Colle la configuration de ton projet Firebase dans le fichier (voir les instructions). En attendant, l’appli fonctionne seule sur cet appareil, sans partage.')));
  A.append(el('div',{class:'sec'},'Aujourd’hui'));
  if(td.length)td.forEach(x=>A.append(card(x)));else A.append(el('div',{class:'card'},el('div',{class:'muted'},'Rien de prévu aujourd’hui.'),el('button',{class:'big pri',onclick:()=>quickAdd(ts)},'+ Programmer une séance')));
  const late=by(x=>x.date<ts&&!x.done&&x.date>=dy(-14)).reverse();
@@ -352,7 +363,8 @@ function renderAgenda(){
  const ring=S('svg',{viewBox:'0 0 64 64',width:'64',height:'64'});
  ring.append(S('circle',{cx:32,cy:32,r:RR,class:'rg0'}),S('circle',{cx:32,cy:32,r:RR,class:'rg1','stroke-dasharray':CC,'stroke-dashoffset':CC*(1-pc),transform:'rotate(-90 32 32)'}),S('text',{x:32,y:37,'text-anchor':'middle',class:'rgt'},Math.round(pc*100)+'%'));
  A.append(el('div',{class:'sec'},'Cette semaine'),el('div',{class:'card wk'},ring,el('div',null,el('b',{style:'font-size:17px'},wd.length+' / '+wk.length+' séances'),el('div',{class:'muted'},f1(wkm)+' km · '+f1(wh)+' h'))));
- if(role==='friend')A.append(el('p',null,el('button',{onclick:logout},'Changer de profil')))}
+ if(role==='friend')A.append(el('p',null,el('button',{onclick:logout},'Changer de profil')));
+ A.append(el('div',{class:'conn'},connTxt()))}
 
 let mv=null;
 function subFor(ty,t){t=(t||'').toLowerCase();if(ty!=='oth')return'';return/swim/.test(t)?'Natation':/walk|hik/.test(t)?'Marche / randonnée':/bik|cycl|ride|velo/.test(t)?'Vélo':''}
@@ -595,8 +607,9 @@ function setMe(pid,remember){myPid=pid;try{localStorage.setItem('sport-me',pid)}
 function showLogin(){
  $('#ovLogin').classList.add('on');const m=$('#mLogin');m.textContent='';
  m.append(el('h2',null,'Qui es-tu ?'),el('p',{class:'muted'},'Choisis ton prénom : tes séances et tes bilans seront rattachés à toi, avec ta couleur.'));
- if(!state.people.length){m.append(el('p',{class:'muted'},'Aucun profil pour l’instant : demande à ton coach de t’ajouter.'));return}
- state.people.forEach(q=>m.append(el('button',{class:'big',style:'width:100%;margin:6px 0;border-left:8px solid '+q.color,onclick:()=>setMe(q.id,true)},q.name)))}
+ if(!state.people.length)m.append(el('p',{class:'muted'},'Aucun profil pour l’instant : demande à ton coach de t’ajouter.'));
+ state.people.forEach(q=>m.append(el('button',{class:'big',style:'width:100%;margin:6px 0;border-left:8px solid '+q.color,onclick:()=>setMe(q.id,true)},q.name)));
+ m.append(el('button',{style:'width:100%;margin-top:16px',onclick:coachGate},'🏋️ Je suis le coach'))}
 async function identify(){
  if(idBusy)return;idBusy=true;let pid=myPid;
  if(!person(pid)&&UID){try{const c=await DB.doc('claims/'+UID).get();if(c.exists)pid=c.data().pid}catch(e){}}
@@ -605,14 +618,14 @@ function logout(){try{localStorage.removeItem('sport-me')}catch(e){}myPid='';if(
 function openFriends(){$('#ovFr').classList.add('on');renderFriends()}
 function renderFriends(){
  const m=$('#mFr');m.textContent='';
- m.append(el('h2',null,'👥 Personnes'),el('p',{class:'muted'},'Chaque personne a sa couleur : ses séances, ses programmes et ses bilans la portent partout. Invite tes amis par email (menu Partager) avec l’accès « Peut modifier » : à la première ouverture, ils choisissent leur prénom.'));
+ m.append(el('h2',null,'👥 Personnes'),el('p',{class:'muted'},'Chaque personne a sa couleur : ses séances, ses programmes et ses bilans la portent partout. Partage simplement le lien de l’appli : à la première ouverture, chaque ami choisit son prénom et retrouve sa couleur et son plan.'));
  state.people.forEach(q=>m.append(el('div',{class:'sess',style:'border-left:8px solid '+q.color},
   el('label',null,'Prénom'),el('input',{type:'text',value:q.name,onchange:e=>{q.name=e.target.value.trim()||q.name;save()}}),
   el('label',null,'Objectif (affiché sur son accueil)'),el('input',{type:'text',value:q.goal||'',placeholder:'Ex. Semi-marathon en 1 h 50, le 14 mars',onchange:e=>{q.goal=e.target.value.trim();save()}}),
   el('label',null,'Couleur'),el('div',{class:'seg',style:'flex-wrap:wrap'},PAL.map(c=>el('button',{class:'sw'+(c===q.color?' on':''),style:'background:'+c,'aria-label':c,onclick:()=>{q.color=c;save();renderFriends()}}))),
-  el('div',{class:'row'},el('button',{onclick:()=>openSend(q)},'📤 Code du plan'),el('button',{class:q.id===myPid?'pri':'',onclick:()=>{setMe(q.id,false);renderFriends()}},q.id===myPid?'✓ C’est moi':'C’est moi'),
+  el('div',{class:'row'},el('button',{class:q.id===myPid?'pri':'',onclick:()=>{setMe(q.id,false);renderFriends()}},q.id===myPid?'✓ C’est moi':'C’est moi'),
    el('button',{class:'del',onclick:e=>twice(e.target,'Supprimer',()=>delPerson(q))},'Supprimer')))));
- m.append(el('div',{class:'row act'},el('button',{class:'pri',onclick:()=>{state.people.push({id:uid(),name:'Personne '+(state.people.length+1),color:nextColor(),goal:''});save();renderFriends()}},'+ Ajouter une personne'),el('button',{onclick:()=>closeOv('#ovFr')},'Fermer')))}
+ m.append(el('div',{class:'row act'},el('button',{class:'pri',onclick:()=>{state.people.push({id:uid(),name:'Personne '+(state.people.length+1),color:nextColor(),goal:''});save();renderFriends()}},'+ Ajouter une personne'),el('button',{onclick:()=>{try{localStorage.removeItem('sport-coach')}catch(e){}location.reload()}},'Quitter le mode coach'),el('button',{onclick:()=>closeOv('#ovFr')},'Fermer')))}
 function delPerson(q){
  state.people=state.people.filter(x=>x!==q);state.sessions=state.sessions.filter(x=>x.pid!==q.id);state.programs=state.programs.filter(g=>g.pid!==q.id);
  if(filt===q.id)filt='all';if(myPid===q.id)myPid='';save();renderFriends()}
@@ -628,16 +641,16 @@ async function migrate(){
 async function startLive(user){
  sRef=DB.collection('s');cfgRef=DB.doc('cfg/main');
  try{myPid=localStorage.getItem('sport-me')||''}catch(e){}
- if(role==='coach'){$('#frs').style.display='';$('#rcv').style.display=''}
+ if(role==='coach'){$('#frs').style.display=''}
  else if(user&&(await user.can('data.write'))===false)toast('Ton coach doit t’inviter avec le droit de modifier pour que tes séances soient enregistrées');
- cfgRef.onSnapshot(x=>{
+ cfgRef.onSnapshot(x=>{okSnap(x);
   if(!x.exists){if(role==='coach'&&!migrated){migrated=true;migrate()}else if(role==='friend')showLogin();return}
   if(pend>0)return;
   const d=J(x.data());state.people=d.people||[];state.programs=d.programs||[];lastCfg=JSON.stringify({people:state.people,programs:state.programs});
   if(role==='friend'&&!person(myPid))identify();
-  render()},()=>{});
- sRef.onSnapshot(q=>{if(pend>0)return;state.sessions=q.docs.map(d=>J(d.data()));saved=new Map(state.sessions.map(x=>[x.id,JSON.stringify(x)]));render()},()=>toast('Connexion perdue : données peut-être non à jour'));
- DB.collection('pf').onSnapshot(q=>{if(pend>0)return;const o={};q.docs.forEach(d=>{o[d.id]=J(d.data())});state.pf=o;render()},()=>{})}
+  render()},e=>netErr(e,'profils'));
+ sRef.onSnapshot(q=>{if(pend>0)return;state.sessions=q.docs.map(d=>J(d.data()));saved=new Map(state.sessions.map(x=>[x.id,JSON.stringify(x)]));render()},e=>netErr(e,'séances'));
+ DB.collection('pf').onSnapshot(q=>{if(pend>0)return;const o={};q.docs.forEach(d=>{o[d.id]=J(d.data())});state.pf=o;render()},e=>netErr(e,'réglages'))}
 
 /* ---- Plan automatique ---- */
 const SUBS_STR=['Full body','Bas du corps','Gainage / core'];
@@ -868,15 +881,61 @@ try{state=norm(JSON.parse(localStorage.getItem('sport-cal')))}catch(e){}
 try{myPid=localStorage.getItem('sport-me')||''}catch(e){}
 if(!person(myPid)&&state.people.length)myPid=state.people[0].id;
 render();
+const SK=[],SH=[];(()=>{let n=2,c=0;while(c<64){let p=1;for(let i=2;i*i<=n;i++)if(n%i===0){p=0;break}if(p){SK[c]=Math.floor((Math.cbrt(n)%1)*4294967296);if(c<8)SH[c]=Math.floor((Math.sqrt(n)%1)*4294967296);c++}n++}})();
+function sha256js(str){
+ const b=new TextEncoder().encode(str),l=b.length,w=new Uint32Array(64),pad=new Uint8Array(((l+9+63)>>6)<<6);
+ pad.set(b);pad[l]=128;new DataView(pad.buffer).setUint32(pad.length-4,l*8,false);
+ let h=SH.slice();
+ for(let o=0;o<pad.length;o+=64){
+  const dv=new DataView(pad.buffer,o,64);
+  for(let i=0;i<16;i++)w[i]=dv.getUint32(i*4,false);
+  for(let i=16;i<64;i++){const a=w[i-15],q=w[i-2],s0=((a>>>7)|(a<<25))^((a>>>18)|(a<<14))^(a>>>3),s1=((q>>>17)|(q<<15))^((q>>>19)|(q<<13))^(q>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)|0}
+  let [a,b2,c,d,e,f,g,k]=h;
+  for(let i=0;i<64;i++){const S1=((e>>>6)|(e<<26))^((e>>>11)|(e<<21))^((e>>>25)|(e<<7)),ch=(e&f)^(~e&g),t1=(k+S1+ch+SK[i]+w[i])|0,S0=((a>>>2)|(a<<30))^((a>>>13)|(a<<19))^((a>>>22)|(a<<10)),mj=(a&b2)^(a&c)^(b2&c),t2=(S0+mj)|0;k=g;g=f;f=e;e=(d+t1)|0;d=c;c=b2;b2=a;a=(t1+t2)|0}
+  h=[h[0]+a,h[1]+b2,h[2]+c,h[3]+d,h[4]+e,h[5]+f,h[6]+g,h[7]+k].map(x=>x|0)}
+ return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('')}
+function connTxt(){return (connState==='ok'?'🟢 Connecté · '+(role==='coach'?'mode coach':'mode ami'):connState==='err'?'🔴 Non synchronisé (voir le message en haut)':FB_CONFIG.projectId?'⚪ Connexion en cours…':'⚪ Mode local (Firebase non configuré)')+' · version '+FB_VERSION}
+function okSnap(x){if(x.metadata&&x.metadata.fromCache)return;connState='ok';$('#netbar').textContent='';render()}
+function netErr(e,where){
+ const c=(e&&e.code)||'',m=(e&&e.message)||String(e||''),all=c+' '+m;let t;
+ if(c==='sdk')t='Le module Firebase n’a pas pu être chargé : vérifie ta connexion Internet ou désactive un bloqueur de publicités pour ce site.';
+ else if(/api[- ]?key/i.test(m))t='La clé apiKey est refusée par Google : recopie-la exactement, caractère par caractère (attention à O/0 et l/I).';
+ else if(/permission-denied|insufficient permissions/i.test(all))t='Firestore refuse l’accès : les règles ne sont pas publiées. Console Firebase → Firestore Database → onglet Règles → colle les règles → Publier.';
+ else if(c==='not-found'||/does not exist|not[- ]found/i.test(all))t='La base Firestore n’existe pas encore : console Firebase → Firestore Database → Créer une base de données (édition Standard, base « (default) »).';
+ else if(/unavailable|offline|network/i.test(all))t='Impossible de joindre Firebase (réseau coupé ou bloqueur de publicités ?). Tes modifications ne sont pas partagées pour l’instant.';
+ else t='Erreur Firebase inattendue.';
+ connState='err';const b=$('#netbar');b.textContent='';
+ b.append(el('b',null,'⚠️ Pas de synchronisation'),t,el('div',{style:'opacity:.85;font-size:12px;margin-top:6px'},'Détail technique : '+(c||'—')+(where?' · '+where:'')),el('button',{onclick:()=>location.reload()},'Réessayer'));
+ render()}
+async function sha(t){
+ if(window.crypto&&crypto.subtle){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){}}
+ return sha256js(t)}
+async function coachGate(){
+ const m=$('#mLogin');m.textContent='';$('#ovLogin').classList.add('on');
+ let x;try{x=await DB.doc('meta/coach').get()}catch(e){netErr(e,'code coach');showLogin();return}
+ const first=!x.exists,i=el('input',{type:'password',autocomplete:'off',placeholder:first?'Choisis ton code coach':'Code coach',style:'font-size:22px;text-align:center'});
+ m.append(el('h2',null,'🏋️ Espace coach'),el('p',{class:'muted'},first?'Première installation : choisis ton code coach (6 caractères ou plus). Tu le saisiras une fois sur chaque appareil. Garde-le pour toi.':'Saisis ton code coach.'),i,
+  el('div',{class:'row act'},el('button',{class:'pri',onclick:async()=>{
+   const c=i.value.trim();if(c.length<(first?6:1)){toast('6 caractères minimum');return}
+   const h=await sha('coach:'+c);
+   if(first){try{await DB.doc('meta/coach').set({hash:h})}catch(e){toast('Enregistrement impossible');return}}
+   else if(x.data().hash!==h){toast('Code incorrect');return}
+   unlockCoach(h)}},first?'Créer mon code':'Entrer'),el('button',{onclick:showLogin},'Retour')))}
+function unlockCoach(h){
+ role='coach';try{localStorage.setItem('sport-coach',h)}catch(e){}
+ closeOv('#ovLogin');$('#frs').style.display='';
+ if(!state.people.length&&!migrated){migrated=true;migrate()}
+ toast('Mode coach activé');render()}
 (async()=>{
  try{
-  if(CODE_PAGE||!window.claude||!claude.use)return;
-  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
-  if(!db)return;DB=db;
-  UID=user?await user.id():null;
-  role=(user&&await user.isOwner())?'coach':'friend';
-  startLive(user);
- }catch(e){}
+  if(!FB_CONFIG.projectId)return;
+  if(!window.firebase){netErr({code:'sdk'},'chargement');return}
+  firebase.initializeApp(FB_CONFIG);const fsx=firebase.firestore();try{fsx.settings({ignoreUndefinedProperties:true})}catch(e){}
+  DB=fsx;UID=null;role='friend';
+  let h='';try{h=localStorage.getItem('sport-coach')||''}catch(e){}
+  if(h){try{const c=await DB.doc('meta/coach').get();if(c.exists&&c.data().hash===h)role='coach'}catch(e){}}
+  startLive(null);
+ }catch(e){netErr(e,'démarrage')}
 })();
 </script>
 </body>
